@@ -212,9 +212,13 @@
     <h1>Hong Kong Trip Highlights</h1>
     <p>Elyse · Chuck · Jen · Isa — <b>add your photos and videos as the trip unfolds.</b></p>
   </div>
+  <nav class="tabs" id="tabbar">
+    <a href="#photos" id="tab-photos" class="on">Photos</a>
+    <a href="#upload" id="tab-upload">Upload</a>
+  </nav>
   <div class="setup" id="setup"></div>
 
-  <form class="panel" id="uform" autocomplete="off">
+  <form class="panel tab" id="uform" autocomplete="off">
     <label class="upload" id="upick"><b>＋</b><span id="upickText">Add photos &amp; videos</span><input type="file" id="ufile" accept="image/*,video/*" multiple></label>
     <p class="hint">Pick up to 50 files at once — photos and videos mixed. They'll all upload with the same activity. Videos must be under 50 MB each.</p>
     <img class="preview" id="upreview" alt="">
@@ -227,7 +231,7 @@
     <div class="status" id="ustatus"></div>
   </form>
 
-  <section id="wall-section">
+  <section id="wall-section" class="tab on">
     <div class="wallhead"><h2>Highlights</h2><span id="wcount"></span><a class="ghost" href="#photostories">Play ✦</a></div>
     <div id="wall"></div>
     <div class="empty" id="wempty">No photos or videos yet — be the first to add some!</div>
@@ -269,15 +273,6 @@ const VIDEO_BUCKET = "trip-videos";
 const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
 
 let photos = [], videos = [];
-/* per-load mix: each item gets one random rank per page load, so the wall
-   stays grouped by theme but mixed up within each group — and stays put
-   while you browse, like, or filter */
-const mixRank = {};
-function rankOf(kind, id) {
-  const k = kind + ":" + id;
-  if (!(k in mixRank)) mixRank[k] = Math.random();
-  return mixRank[k];
-}
 let likeCounts = {};            // "photo:12" -> n
 let liked = new Set();          // local "photo:12" keys this browser has liked
 try { liked = new Set(JSON.parse(localStorage.getItem("hk-liked") || "[]")); } catch (e) {}
@@ -334,13 +329,18 @@ function refreshFormChips() {
   }
 refreshFormChips();
 
-/* ---- tabs ---- */
+/* ---- tabs: Photos / Upload ---- */
 function route() {
   const h = location.hash.slice(1);
   const wasPStory = document.body.classList.contains("pstory");
   document.body.classList.toggle("pstory", h === "photostories");
   if (h === "photostories") { if (!wasPStory) startPhotoStory(); return; }
   stopPhotoStory();
+  const tab = h === "upload" ? "upload" : "photos";
+  $("tab-photos").classList.toggle("on", tab === "photos");
+  $("tab-upload").classList.toggle("on", tab === "upload");
+  $("uform").classList.toggle("on", tab === "upload");
+  $("wall-section").classList.toggle("on", tab === "photos");
 }
 addEventListener("hashchange", route);
 
@@ -367,6 +367,7 @@ function paintLikeBtn(btn, type, id) {
 function likeButton(type, id) {
   const b = document.createElement("button");
   b.className = "like"; b.type = "button";
+  b.dataset.likeKey = likeKey(type, id);
   b.innerHTML = '<span class="heart">♥</span><span class="n">0</span>';
   paintLikeBtn(b, type, id);
   b.onclick = e => { e.stopPropagation(); toggleLike(type, id, b); };
@@ -381,7 +382,7 @@ function visibleItems() {
   return items;
 }
 
-/* ---- render: one living square grid, photos & videos mixed across themes ---- */
+/* ---- render: one square grid with every photo and video, newest first ---- */
 function photoTile(p) {
   const d = document.createElement("div");
   d.className = "ph";
@@ -400,9 +401,8 @@ function photoTile(p) {
   d.onclick = () => openLightbox(p);
   return d;
 }
-/* ---- living wall: a few tiles fade to new photos every 2 seconds ---- */
-  const WALL_SLOTS = 4, SWAP_EVERY_MS = 2000, SWAP_N = 1, MIN_STAY_MS = 6000;
-  let wallSlots = [], wallTimer = null, lastPoolKey = "";
+/* ---- wall: every photo and video in one grid, newest first ---- */
+  let lastPoolKey = "";
   function renderWall() {
       const wall = $("wall");
       const total = photos.length + videos.length;
@@ -411,55 +411,20 @@ function photoTile(p) {
       $("wempty").textContent = "No photos or videos yet — be the first to add some!";
       $("wcount").textContent = total ? total + (total === 1 ? " highlight" : " highlights") : "";
       const poolKey = pool.map(x => x.kind + ":" + x.item.id).join(",");
-      if (poolKey === lastPoolKey && wallSlots.length) {
-            wallSlots.forEach(s => {
-                    const b = s.el.querySelector(".like");
-                    if (b) { const parts = s.key.split(":"); paintLikeBtn(b, parts[0], Number(parts[1])); }
-            });
-            return;
-      }
+      if (poolKey === lastPoolKey) { repaintLikes(); return; }
       lastPoolKey = poolKey;
-      const shuffled = pool.slice();
-      for (let i = shuffled.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]; }
       wall.innerHTML = "";
-      wallSlots = [];
       const grid = document.createElement("div");
-      grid.className = "grid living";
-      const now = Date.now();
-      shuffled.slice(0, WALL_SLOTS).forEach(x => {
-            const slot = document.createElement("div");
-            slot.className = "slot";
-            slot.append(x.kind === "photo" ? photoTile(x.item) : videoTile(x.item));
-            grid.append(slot);
-            wallSlots.push({ el: slot, key: x.kind + ":" + x.item.id, lockedUntil: now + MIN_STAY_MS + Math.random() * 4000 });
-      });
+      grid.className = "grid";
+      pool.forEach(x => grid.append(x.kind === "photo" ? photoTile(x.item) : videoTile(x.item)));
       wall.append(grid);
-      if (wallTimer) clearInterval(wallTimer);
-      wallTimer = setInterval(swapTiles, SWAP_EVERY_MS);
   }
-  function swapTiles() {
-      if (document.hidden) return;
-      const pool = visibleItems();
-      const shown = new Set(wallSlots.map(s => s.key));
-      const candidates = pool.filter(x => !shown.has(x.kind + ":" + x.item.id));
-      if (!candidates.length) return;
-      const now = Date.now();
-      const unlocked = wallSlots.filter(s => now >= s.lockedUntil);
-      if (!unlocked.length) return;
-      for (let i = unlocked.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [unlocked[i], unlocked[j]] = [unlocked[j], unlocked[i]]; }
-      unlocked.slice(0, SWAP_N).forEach(slot => {
-            const pick = candidates.splice(Math.floor(Math.random() * candidates.length), 1)[0];
-            if (!pick) return;
-            const oldVideo = slot.el.querySelector("video");
-            if (oldVideo) oldVideo.pause();
-            slot.el.style.opacity = "0";
-            setTimeout(() => {
-                    slot.el.innerHTML = "";
-                    slot.el.append(pick.kind === "photo" ? photoTile(pick.item) : videoTile(pick.item));
-                    slot.el.style.opacity = "1";
-            }, 450);
-            slot.key = pick.kind + ":" + pick.item.id;
-            slot.lockedUntil = Date.now() + MIN_STAY_MS + Math.random() * 4000;
+  function repaintLikes() {
+      $("wall").querySelectorAll(".like").forEach(b => {
+          const k = b.dataset.likeKey;
+          if (!k) return;
+          const parts = k.split(":");
+          paintLikeBtn(b, parts[0], Number(parts[1]));
       });
   }
 
@@ -577,14 +542,14 @@ async function loadPhotos() {
   const { data, error } = await sb.from("photos").select("id,contributor,caption,activity,mood,path,created_at").order("created_at", { ascending: false }).limit(300);
   if (!error) {
     photos = data.map(p => ({ ...p, url: sb.storage.from(PHOTO_BUCKET).getPublicUrl(p.path).data.publicUrl }));
-    refreshFilterChips(); renderWall();
+    renderWall();
   }
 }
 async function loadVideos() {
   const { data, error } = await sb.from("videos").select("id,contributor,caption,theme,mood,activity,path,created_at").order("created_at", { ascending: false }).limit(200);
   if (!error) {
     videos = data.map(v => ({ ...v, url: sb.storage.from(VIDEO_BUCKET).getPublicUrl(v.path).data.publicUrl }));
-    refreshFilterChips(); renderWall();
+    renderWall();
   }
 }
 async function loadLikes() {
@@ -694,6 +659,7 @@ $("uform").addEventListener("submit", async e => {
     if (failed === 0) status("ustatus", done === 1 ? "Uploaded — it's on the wall." : "Uploaded " + done + " files — they're on the walls.");
     else status("ustatus", "Uploaded " + done + " of " + total + " — " + failed + " failed. Try those again.", true);
     loadPhotos(); loadVideos();
+    if (failed === 0) location.hash = "#photos";
   } finally { $("usend").disabled = false; }
 });
 
