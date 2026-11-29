@@ -94,9 +94,12 @@
 
   /* ---- photo wall ---- */
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;max-width:960px;margin:0 auto}
-  .ph{position:relative;aspect-ratio:4/3;border-radius:4px;overflow:hidden;border:1px solid var(--line);cursor:pointer;background:var(--deep);animation:land .6s both}
+  .ph{position:relative;aspect-ratio:1/1;border-radius:4px;overflow:hidden;border:1px solid var(--line);cursor:pointer;background:var(--deep);animation:land .6s both}
   .ph img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .5s ease}
+  .ph video{width:100%;height:100%;object-fit:cover;display:block;transition:transform .5s ease}
+  .ph .vplay{position:absolute;top:10px;right:10px;width:26px;height:26px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:rgba(0,0,0,.6);border:1px solid rgba(255,255,255,.35);color:#fff;font-size:11px;pointer-events:none}
   .ph:hover img{transform:scale(1.05)}
+  .ph:hover video{transform:scale(1.05)}
   .ph .cap{position:absolute;left:0;right:0;bottom:0;padding:26px 12px 10px;background:linear-gradient(transparent,rgba(0,0,0,.92))}
   .ph .cap b{display:block;font-size:12px;letter-spacing:.1em;text-transform:uppercase}
   .ph .cap small{display:block;margin-top:3px;font-size:11px;color:var(--dim);line-height:1.4}
@@ -403,7 +406,7 @@ function visibleItems() {
   return items;
 }
 
-/* ---- render: one wall, photos & videos mixed, grouped by activity ---- */
+/* ---- render: one living square grid, photos & videos mixed across themes ---- */
 function photoTile(p) {
   const d = document.createElement("div");
   d.className = "ph";
@@ -458,7 +461,7 @@ function photoTile(p) {
       shuffled.slice(0, WALL_SLOTS).forEach(x => {
             const slot = document.createElement("div");
             slot.className = "slot";
-            slot.append(x.kind === "photo" ? photoTile(x.item) : videoCard(x.item));
+            slot.append(x.kind === "photo" ? photoTile(x.item) : videoTile(x.item));
             grid.append(slot);
             wallSlots.push({ el: slot, key: x.kind + ":" + x.item.id, lockedUntil: now + MIN_STAY_MS + Math.random() * 4000 });
       });
@@ -484,7 +487,7 @@ function photoTile(p) {
             slot.el.style.opacity = "0";
             setTimeout(() => {
                     slot.el.innerHTML = "";
-                    slot.el.append(pick.kind === "photo" ? photoTile(pick.item) : videoCard(pick.item));
+                    slot.el.append(pick.kind === "photo" ? photoTile(pick.item) : videoTile(pick.item));
                     slot.el.style.opacity = "1";
             }, 450);
             slot.key = pick.kind + ":" + pick.item.id;
@@ -492,32 +495,32 @@ function photoTile(p) {
       });
   }
 
-function videoCard(v) {
-  const card = document.createElement("div");
-  card.className = "vcard";
+function videoTile(v) {
+  const d = document.createElement("div");
+  d.className = "ph";
   const vid = document.createElement("video");
-  vid.controls = true; vid.playsInline = true; vid.preload = "metadata";
-  vid.src = v.url;
-  const bd = document.createElement("div");
-  bd.className = "vbody";
-  const cap = document.createElement("div");
-  cap.className = "vcap"; cap.textContent = v.caption || "No caption.";
-  const row = document.createElement("div");
-  row.className = "vrow";
+  vid.muted = true; vid.loop = true; vid.playsInline = true; vid.autoplay = true;
+  vid.preload = "auto"; vid.src = v.url;
+  const badge = document.createElement("div");
+  badge.className = "vplay"; badge.textContent = "▶";
   const tags = document.createElement("div");
-  tags.className = "vtags";
-  [v.theme, v.mood].filter(Boolean).forEach(t => {
+  tags.className = "tags";
+  [v.mood].filter(Boolean).forEach(t => {
     const s = document.createElement("span"); s.textContent = t; tags.append(s);
   });
   const like = likeButton("video", v.id);
-  like.classList.add("vlike");
-  const big = document.createElement("button");
-  big.className = "ghost"; big.type = "button"; big.textContent = "Watch big";
-  big.onclick = () => openVideo(v);
-  row.append(tags, like);
-  bd.append(cap, row, big);
-  card.append(vid, bd);
-  return card;
+  if (v.caption) {
+    const cap = document.createElement("div");
+    cap.className = "cap";
+    const s = document.createElement("small"); s.textContent = v.caption;
+    cap.append(s);
+    d.append(vid, badge, tags, cap, like);
+  } else {
+    d.append(vid, badge, tags, like);
+  }
+  d.onclick = () => openVideo(v);
+  vid.play().catch(() => {});
+  return d;
 }
 
 /* ---- photo lightbox ---- */
