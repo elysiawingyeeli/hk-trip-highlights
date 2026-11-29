@@ -94,6 +94,7 @@
 
   /* ---- photo wall ---- */
   .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;max-width:960px;margin:0 auto}
+  .living .slot{transition:opacity .45s ease}
   .ph{position:relative;aspect-ratio:1/1;border-radius:4px;overflow:hidden;border:1px solid var(--line);cursor:pointer;background:var(--deep);animation:land .6s both}
   .ph img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .5s ease}
   .ph video{width:100%;height:100%;object-fit:cover;display:block;transition:transform .5s ease}
@@ -211,8 +212,8 @@
 <main>
   <div class="masthead">
     <div class="eyebrow">Hong Kong · 24–29 November 2026</div>
-    <h1>Hong Kong Trip Highlights</h1>
-    <p>Elyse · Chuck · Jen · Isa — <b>add your photos and videos as the trip unfolds.</b></p>
+    <h1>Big Backs on Dragon's Back</h1>
+    <p>Elyse · Chuck · Jen · Isa — <b>that's a wrap, the trip has ended.</b></p>
   </div>
   <nav class="tabs" id="tabbar">
     <a href="#photos" id="tab-photos" class="on">Photos</a>
@@ -405,8 +406,9 @@ function photoTile(p) {
   d.onclick = () => openLightbox(p);
   return d;
 }
-/* ---- wall: every photo and video in one grid, newest first ---- */
-  let lastPoolKey = "";
+/* ---- living wall: 2 by 2 grid, one tile fades to a new photo every 2 seconds ---- */
+  const WALL_SLOTS = 4, SWAP_EVERY_MS = 2000, SWAP_N = 1, MIN_STAY_MS = 6000;
+  let wallSlots = [], wallTimer = null, lastPoolKey = "";
   function renderWall() {
       const wall = $("wall");
       const total = photos.length + videos.length;
@@ -415,20 +417,55 @@ function photoTile(p) {
       $("wempty").textContent = "No photos or videos yet — be the first to add some!";
       $("wcount").textContent = total ? total + (total === 1 ? " highlight" : " highlights") : "";
       const poolKey = pool.map(x => x.kind + ":" + x.item.id).join(",");
-      if (poolKey === lastPoolKey) { repaintLikes(); return; }
+      if (poolKey === lastPoolKey && wallSlots.length) {
+            wallSlots.forEach(s => {
+                    const b = s.el.querySelector(".like");
+                    if (b) { const parts = s.key.split(":"); paintLikeBtn(b, parts[0], Number(parts[1])); }
+            });
+            return;
+      }
       lastPoolKey = poolKey;
+      const shuffled = pool.slice();
+      for (let i = shuffled.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]; }
       wall.innerHTML = "";
+      wallSlots = [];
       const grid = document.createElement("div");
-      grid.className = "grid";
-      pool.forEach(x => grid.append(x.kind === "photo" ? photoTile(x.item) : videoTile(x.item)));
+      grid.className = "grid living";
+      const now = Date.now();
+      shuffled.slice(0, WALL_SLOTS).forEach(x => {
+            const slot = document.createElement("div");
+            slot.className = "slot";
+            slot.append(x.kind === "photo" ? photoTile(x.item) : videoTile(x.item));
+            grid.append(slot);
+            wallSlots.push({ el: slot, key: x.kind + ":" + x.item.id, lockedUntil: now + MIN_STAY_MS + Math.random() * 4000 });
+      });
       wall.append(grid);
+      if (wallTimer) clearInterval(wallTimer);
+      wallTimer = setInterval(swapTiles, SWAP_EVERY_MS);
   }
-  function repaintLikes() {
-      $("wall").querySelectorAll(".like").forEach(b => {
-          const k = b.dataset.likeKey;
-          if (!k) return;
-          const parts = k.split(":");
-          paintLikeBtn(b, parts[0], Number(parts[1]));
+  function swapTiles() {
+      if (document.hidden) return;
+      const pool = visibleItems();
+      const shown = new Set(wallSlots.map(s => s.key));
+      const candidates = pool.filter(x => !shown.has(x.kind + ":" + x.item.id));
+      if (!candidates.length) return;
+      const now = Date.now();
+      const unlocked = wallSlots.filter(s => now >= s.lockedUntil);
+      if (!unlocked.length) return;
+      for (let i = unlocked.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [unlocked[i], unlocked[j]] = [unlocked[j], unlocked[i]]; }
+      unlocked.slice(0, SWAP_N).forEach(slot => {
+            const pick = candidates.splice(Math.floor(Math.random() * candidates.length), 1)[0];
+            if (!pick) return;
+            const oldVideo = slot.el.querySelector("video");
+            if (oldVideo) oldVideo.pause();
+            slot.el.style.opacity = "0";
+            setTimeout(() => {
+                    slot.el.innerHTML = "";
+                    slot.el.append(pick.kind === "photo" ? photoTile(pick.item) : videoTile(pick.item));
+                    slot.el.style.opacity = "1";
+            }, 450);
+            slot.key = pick.kind + ":" + pick.item.id;
+            slot.lockedUntil = Date.now() + MIN_STAY_MS + Math.random() * 4000;
       });
   }
 
