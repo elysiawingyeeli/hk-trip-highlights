@@ -170,10 +170,34 @@
     main{padding-bottom:40px}
   }
 </style>
+<style>
+/* ---- interactive nature layer (added 29 Nov 2026) ---- */
+#leaves{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden}
+.leaf{position:absolute;top:-30px;width:15px;height:15px;background:linear-gradient(135deg,#9cc184,#5f8f5a);border-radius:100% 3px 100% 3px;opacity:.4;animation:leaf-fall linear infinite}
+@keyframes leaf-fall{from{transform:translate3d(0,-5vh,0) rotate(0deg)}to{transform:translate3d(4vw,112vh,0) rotate(330deg)}}
+#fire{position:fixed;inset:0;z-index:0;pointer-events:none}
+.glow{animation:breathe 9s ease-in-out infinite}
+@keyframes breathe{0%,100%{opacity:.75}50%{opacity:1}}
+.ridge{will-change:transform}
+.ph{transition:transform .35s ease,box-shadow .35s ease}
+.ph:hover{transform:translateY(-4px) rotate(-.5deg);box-shadow:0 14px 30px rgba(0,0,0,.55),0 0 0 1px rgba(143,181,115,.5)}
+.vcard{transition:transform .35s ease,box-shadow .35s ease}
+.vcard:hover{transform:translateY(-3px);box-shadow:0 14px 30px rgba(0,0,0,.5),0 0 0 1px rgba(143,181,115,.4)}
+.group h3::before{content:"";display:inline-block;width:13px;height:13px;margin-right:8px;background:linear-gradient(135deg,#8fb573,#5f8f5a);border-radius:100% 2px 100% 2px;transform:rotate(45deg)}
+.chip{transition:transform .2s ease,border-color .2s ease,background .2s ease}
+.chip:hover{transform:translateY(-1px)}
+.tabs a{transition:background .2s ease,color .2s ease}
+.upload{transition:border-color .25s ease,background .25s ease}
+.upload:hover{border-color:var(--moss);background:rgba(143,181,115,.07)}
+.like{transition:transform .2s ease}
+.like:hover{transform:scale(1.12)}
+@media (prefers-reduced-motion:reduce){.leaf,.glow{animation:none!important}.ph,.vcard,.chip,.like{transition:none!important}}
+</style>
 </head>
 <body>
 <canvas id="sky"></canvas>
 <div class="glow"></div>
+<div id="leaves" aria-hidden="true"></div>
 <div class="ridge far" aria-hidden="true"><svg viewBox="0 0 1440 320" preserveAspectRatio="none"><path fill="#22331f" d="M0,180 L120,140 L260,170 L420,110 L560,160 L720,120 L900,170 L1080,130 L1240,165 L1440,140 L1440,320 L0,320 Z"/></svg></div>
 <div class="ridge mid" aria-hidden="true"><svg viewBox="0 0 1440 320" preserveAspectRatio="none"><path fill="#182619" d="M0,220 L160,180 L340,215 L520,165 L700,210 L880,175 L1060,220 L1240,185 L1440,215 L1440,320 L0,320 Z"/></svg></div>
 <div class="ridge near" aria-hidden="true"><svg viewBox="0 0 1440 320" preserveAspectRatio="none"><path fill="#0f1c11" d="M0,260 L200,225 L420,258 L640,230 L860,262 L1080,235 L1280,260 L1440,240 L1440,320 L0,320 Z"/></svg></div>
@@ -683,6 +707,69 @@ $("uform").addEventListener("submit", async e => {
   } finally { $("usend").disabled = false; }
 });
 
+</script>
+<script>
+/* interactive nature layer: falling leaves, cursor fireflies, ridge parallax */
+(function(){
+  var d = window.devicePixelRatio || 1;
+  var leaves = document.getElementById("leaves");
+  if (leaves) {
+    for (var i = 0; i < 9; i++) {
+      var lf = document.createElement("span");
+      lf.className = "leaf";
+      lf.style.left = (Math.random() * 100) + "vw";
+      lf.style.animationDuration = (11 + Math.random() * 14) + "s";
+      lf.style.animationDelay = (-Math.random() * 20) + "s";
+      var s = 10 + Math.random() * 10;
+      lf.style.width = s + "px"; lf.style.height = s + "px";
+      lf.style.opacity = (0.25 + Math.random() * 0.3).toFixed(2);
+      leaves.appendChild(lf);
+    }
+  }
+  var cv = document.createElement("canvas");
+  cv.id = "fire";
+  document.body.appendChild(cv);
+  var cx = cv.getContext("2d"), W, H, flies = [], mx = -9999, my = -9999;
+  function size(){
+    W = cv.width = innerWidth * d; H = cv.height = innerHeight * d;
+    cv.style.width = innerWidth + "px"; cv.style.height = innerHeight + "px";
+  }
+  function spawn(x, y, burst){
+    flies.push({x:x, y:y, r:(1 + Math.random()*1.6)*d, t:Math.random()*6.28,
+      vx:(Math.random()-.5)*(burst?1.6:.3)*d, vy:(Math.random()-.5)*(burst?1.6:.3)*d,
+      gold:Math.random()<.45, life: burst? 1 : Infinity});
+  }
+  for (var j = 0; j < 14; j++) spawn(Math.random()*innerWidth*d, Math.random()*innerHeight*d, false);
+  addEventListener("pointermove", function(e){ mx = e.clientX*d; my = e.clientY*d; }, {passive:true});
+  addEventListener("pointerdown", function(e){
+    for (var k = 0; k < 10; k++) spawn(e.clientX*d, e.clientY*d, true);
+  });
+  addEventListener("resize", size); size();
+  (function frame(){
+    cx.clearRect(0, 0, W, H);
+    for (var i = flies.length - 1; i >= 0; i--) {
+      var f = flies[i];
+      f.t += .02;
+      var dx = mx - f.x, dy = my - f.y, dist = Math.sqrt(dx*dx + dy*dy) || 1;
+      if (dist < 120*d) { f.x += dx/dist*.7*d; f.y += dy/dist*.7*d; }
+      f.x += f.vx + Math.sin(f.t)*.2*d; f.y += f.vy - .08*d;
+      if (f.x < -10) f.x = W+10; if (f.x > W+10) f.x = -10;
+      if (f.y < -10) f.y = H+10; if (f.y > H+10) f.y = -10;
+      if (f.life !== Infinity) { f.life -= .008; if (f.life <= 0) { flies.splice(i,1); continue; } }
+      var a = (.25 + .35*Math.abs(Math.sin(f.t))) * (f.life === Infinity ? 1 : f.life);
+      cx.fillStyle = f.gold ? "rgba(227,192,126,"+a+")" : "rgba(143,181,115,"+a+")";
+      cx.beginPath(); cx.arc(f.x, f.y, f.r, 0, 6.28); cx.fill();
+    }
+    requestAnimationFrame(frame);
+  })();
+  var far = document.querySelector(".ridge.far"), mid = document.querySelector(".ridge.mid"), near = document.querySelector(".ridge.near");
+  addEventListener("pointermove", function(e){
+    var p = (e.clientX / innerWidth - .5);
+    if (far) far.style.transform = "translateX(" + (p*8) + "px)";
+    if (mid) mid.style.transform = "translateX(" + (p*14) + "px)";
+    if (near) near.style.transform = "translateX(" + (p*22) + "px)";
+  }, {passive:true});
+})();
 </script>
 </body>
 </html>
