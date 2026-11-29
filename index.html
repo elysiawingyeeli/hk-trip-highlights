@@ -191,7 +191,8 @@
 .upload:hover{border-color:var(--moss);background:rgba(143,181,115,.07)}
 .like{transition:transform .2s ease}
 .like:hover{transform:scale(1.12)}
-@media (prefers-reduced-motion:reduce){.leaf,.glow{animation:none!important}.ph,.vcard,.chip,.like{transition:none!important}}
+.living .slot{transition:opacity .45s ease}
+  @media (prefers-reduced-motion:reduce){.leaf,.glow{animation:none!important}.ph,.vcard,.chip,.like{transition:none!important}}
 </style>
 </head>
 <body>
@@ -212,20 +213,16 @@
 
   <form class="panel" id="uform" autocomplete="off">
     <label class="upload" id="upick"><b>＋</b><span id="upickText">Add photos &amp; videos</span><input type="file" id="ufile" accept="image/*,video/*" multiple></label>
-    <p class="hint">Pick up to 50 files at once — photos and videos mixed. They'll all upload with the same name, activity and mood. Videos also get the theme below, and must be under 50 MB each.</p>
+    <p class="hint">Pick up to 50 files at once — photos and videos mixed. They'll all upload with the same activity and mood. Videos must be under 50 MB each.</p>
     <img class="preview" id="upreview" alt="">
     <div class="filemeta" id="umeta"></div>
-    <label for="uname">Your name</label>
-    <input id="uname" maxlength="40" placeholder="Elyse" required>
-    <label for="ucap">Caption (optional)</label>
+            <label for="ucap">Caption (optional)</label>
     <input id="ucap" maxlength="120" placeholder="on the trail above the city">
     <label>Activity</label>
     <div class="chips" id="uactivity"></div>
     <label>Mood</label>
     <div class="chips" id="umood"></div>
-    <label>Theme <small>(for videos)</small></label>
-    <div class="chips" id="utheme"></div>
-    <button class="btn" type="submit" id="usend">Upload</button>
+            <button class="btn" type="submit" id="usend">Upload</button>
     <div class="status" id="ustatus"></div>
   </form>
 
@@ -324,13 +321,6 @@ let formActivity = ACTIVITIES[0], formMood = MOODS[0], formTheme = THEMES[0];
   addEventListener("resize", size); size(); frame();
 })();
 
-/* ---- contributor name, remembered on this device ---- */
-function setName(v) {
-  $("uname").value = v;
-  try { localStorage.setItem("hk-name", v); } catch (e) {}
-}
-$("uname").addEventListener("change", e => setName(e.target.value.trim()));
-try { const n = localStorage.getItem("hk-name"); if (n) setName(n); } catch (e) {}
 
 function status(id, t, err) { const s = $(id); s.textContent = t; s.className = "status" + (err ? " err" : ""); }
 
@@ -361,8 +351,7 @@ function refreshFilterChips() {
 function refreshFormChips() {
   buildPickChips($("uactivity"), ACTIVITIES, formActivity, v => { formActivity = v; refreshFormChips(); });
   buildPickChips($("umood"), MOODS, formMood, v => { formMood = v; refreshFormChips(); });
-  buildPickChips($("utheme"), THEMES, formTheme, v => { formTheme = v; refreshFormChips(); }, "theme");
-}
+  }
 refreshFilterChips();
 refreshFormChips();
 
@@ -438,33 +427,70 @@ function photoTile(p) {
   d.onclick = () => openLightbox(p);
   return d;
 }
-function renderWall() {
-  const wall = $("wall"); wall.innerHTML = "";
-  const items = visibleItems();
-  const total = photos.length + videos.length;
-  $("wempty").style.display = items.length ? "none" : "block";
-  $("wempty").textContent = total
-    ? "Nothing matches that mood — try clearing it."
-    : "No photos or videos yet — be the first to add some!";
-  $("wcount").textContent = total ? total + (total === 1 ? " highlight" : " highlights") : "";
-  ACTIVITIES.forEach(act => {
-    const group = items.filter(x => (x.item.activity || ACTIVITIES[0]) === act);
-    if (!group.length) return;
-    group.sort((a, b) => rankOf(a.kind, a.item.id) - rankOf(b.kind, b.item.id));
-    const sec = document.createElement("div");
-    sec.className = "group";
-    const h = document.createElement("h3");
-    h.textContent = act;
-    const n = document.createElement("span");
-    n.textContent = group.length + (group.length === 1 ? " item" : " items");
-    h.append(n);
-    const g = document.createElement("div");
-    g.className = "grid";
-    group.forEach(x => g.append(x.kind === "photo" ? photoTile(x.item) : videoCard(x.item)));
-    sec.append(h, g);
-    wall.append(sec);
-  });
-}
+/* ---- living wall: a few tiles fade to new photos every 2 seconds ---- */
+  const WALL_SLOTS = 12, SWAP_EVERY_MS = 2000, SWAP_N = 2, MIN_STAY_MS = 6000;
+  let wallSlots = [], wallTimer = null, lastPoolKey = "";
+  function renderWall() {
+      const wall = $("wall");
+      const total = photos.length + videos.length;
+      const pool = visibleItems();
+      $("wempty").style.display = pool.length ? "none" : "block";
+      $("wempty").textContent = total
+        ? "Nothing matches that mood — try clearing it."
+            : "No photos or videos yet — be the first to add some!";
+      $("wcount").textContent = total ? total + (total === 1 ? " highlight" : " highlights") : "";
+      const poolKey = pool.map(x => x.kind + ":" + x.item.id).join(",");
+      if (poolKey === lastPoolKey && wallSlots.length) {
+            wallSlots.forEach(s => {
+                    const b = s.el.querySelector(".like");
+                    if (b) { const parts = s.key.split(":"); paintLikeBtn(b, parts[0], Number(parts[1])); }
+            });
+            return;
+      }
+      lastPoolKey = poolKey;
+      const shuffled = pool.slice();
+      for (let i = shuffled.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]; }
+      wall.innerHTML = "";
+      wallSlots = [];
+      const grid = document.createElement("div");
+      grid.className = "grid living";
+      const now = Date.now();
+      shuffled.slice(0, WALL_SLOTS).forEach(x => {
+            const slot = document.createElement("div");
+            slot.className = "slot";
+            slot.append(x.kind === "photo" ? photoTile(x.item) : videoCard(x.item));
+            grid.append(slot);
+            wallSlots.push({ el: slot, key: x.kind + ":" + x.item.id, lockedUntil: now + MIN_STAY_MS + Math.random() * 4000 });
+      });
+      wall.append(grid);
+      if (wallTimer) clearInterval(wallTimer);
+      wallTimer = setInterval(swapTiles, SWAP_EVERY_MS);
+  }
+  function swapTiles() {
+      if (document.hidden) return;
+      const pool = visibleItems();
+      const shown = new Set(wallSlots.map(s => s.key));
+      const candidates = pool.filter(x => !shown.has(x.kind + ":" + x.item.id));
+      if (!candidates.length) return;
+      const now = Date.now();
+      const unlocked = wallSlots.filter(s => now >= s.lockedUntil);
+      if (!unlocked.length) return;
+      for (let i = unlocked.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [unlocked[i], unlocked[j]] = [unlocked[j], unlocked[i]]; }
+      unlocked.slice(0, SWAP_N).forEach(slot => {
+            const pick = candidates.splice(Math.floor(Math.random() * candidates.length), 1)[0];
+            if (!pick) return;
+            const oldVideo = slot.el.querySelector("video");
+            if (oldVideo) oldVideo.pause();
+            slot.el.style.opacity = "0";
+            setTimeout(() => {
+                    slot.el.innerHTML = "";
+                    slot.el.append(pick.kind === "photo" ? photoTile(pick.item) : videoCard(pick.item));
+                    slot.el.style.opacity = "1";
+            }, 450);
+            slot.key = pick.kind + ":" + pick.item.id;
+            slot.lockedUntil = Date.now() + MIN_STAY_MS + Math.random() * 4000;
+      });
+  }
 
 function videoCard(v) {
   const card = document.createElement("div");
@@ -664,12 +690,10 @@ async function shrink(file) {
 $("uform").addEventListener("submit", async e => {
   e.preventDefault();
   if (!sb) return status("ustatus", "Site isn't connected yet.", true);
-  const name = $("uname").value.trim();
-  if (!picked.length) return status("ustatus", "Pick some photos or videos first.", true);
-  if (!name) return status("ustatus", "Add your name.", true);
-  const caption = $("ucap").value.trim() || null;
+    if (!picked.length) return status("ustatus", "Pick some photos or videos first.", true);
+    const caption = $("ucap").value.trim() || null;
   const total = picked.length;
-  setName(name); $("usend").disabled = true;
+  $("usend").disabled = true;
   let done = 0, failed = 0;
   try {
     for (const file of picked) {
@@ -684,7 +708,7 @@ $("uform").addEventListener("submit", async e => {
           const path = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
           const up = await sb.storage.from(PHOTO_BUCKET).upload(path, body, { contentType: type, upsert: false });
           if (up.error) throw up.error;
-          const { error } = await sb.from("photos").insert({ contributor: name, caption, activity: formActivity, mood: formMood, path });
+          const { error } = await sb.from("photos").insert({ contributor: "Guest", caption, activity: formActivity, mood: formMood, path });
           if (error) throw error;
         } else if (kind === "video") {
           if (file.size > MAX_VIDEO_BYTES) throw new Error("too big");
@@ -692,7 +716,7 @@ $("uform").addEventListener("submit", async e => {
           const path = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
           const up = await sb.storage.from(VIDEO_BUCKET).upload(path, file, { contentType: file.type || "video/mp4", upsert: false });
           if (up.error) throw up.error;
-          const { error } = await sb.from("videos").insert({ contributor: name, caption, theme: formTheme, mood: formMood, activity: formActivity, path });
+          const { error } = await sb.from("videos").insert({ contributor: "Guest", caption, mood: formMood, activity: formActivity, path });
           if (error) throw error;
         } else throw new Error("not a photo or video");
         done++;
