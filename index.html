@@ -70,7 +70,7 @@
   .preview{display:none;width:100%;max-height:300px;object-fit:contain;border-radius:4px;margin-top:12px}
   .filemeta{display:none;font-size:12px;color:var(--dim);margin-top:10px;text-align:center}
 
-  /* tag chips (activity / mood / theme / person) */
+  /* tag chips (activity) */
   .chips{display:flex;flex-wrap:wrap;gap:6px}
   .chip{padding:7px 12px;border-radius:20px;border:1px solid rgba(255,255,255,.22);background:#000;cursor:pointer;font:12px "Space Mono",monospace;color:var(--ink)}
   .chip[aria-pressed="true"]{border-color:var(--gold);background:rgba(227,192,126,.14);color:var(--gold)}
@@ -93,7 +93,7 @@
   .grid .vcard{grid-column:span 2}
 
   /* ---- photo wall ---- */
-  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;max-width:960px;margin:0 auto}
+  .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;max-width:960px;margin:0 auto}
   .ph{position:relative;aspect-ratio:1/1;border-radius:4px;overflow:hidden;border:1px solid var(--line);cursor:pointer;background:var(--deep);animation:land .6s both}
   .ph img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .5s ease}
   .ph video{width:100%;height:100%;object-fit:cover;display:block;transition:transform .5s ease}
@@ -216,23 +216,18 @@
 
   <form class="panel" id="uform" autocomplete="off">
     <label class="upload" id="upick"><b>＋</b><span id="upickText">Add photos &amp; videos</span><input type="file" id="ufile" accept="image/*,video/*" multiple></label>
-    <p class="hint">Pick up to 50 files at once — photos and videos mixed. They'll all upload with the same activity and mood. Videos must be under 50 MB each.</p>
+    <p class="hint">Pick up to 50 files at once — photos and videos mixed. They'll all upload with the same activity. Videos must be under 50 MB each.</p>
     <img class="preview" id="upreview" alt="">
     <div class="filemeta" id="umeta"></div>
             <label for="ucap">Caption (optional)</label>
     <input id="ucap" maxlength="120" placeholder="on the trail above the city">
     <label>Activity</label>
     <div class="chips" id="uactivity"></div>
-    <label>Mood</label>
-    <div class="chips" id="umood"></div>
             <button class="btn" type="submit" id="usend">Upload</button>
     <div class="status" id="ustatus"></div>
   </form>
 
   <section id="wall-section">
-    <div class="filters" id="pfilters">
-      <div class="frow"><span class="flabel">Mood</span><div class="chips" id="f-mood"></div></div>
-    </div>
     <div class="wallhead"><h2>Highlights</h2><span id="wcount"></span><a class="ghost" href="#photostories">Play ✦</a></div>
     <div id="wall"></div>
     <div class="empty" id="wempty">No photos or videos yet — be the first to add some!</div>
@@ -269,8 +264,6 @@ import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 
 const $ = id => document.getElementById(id);
 const ACTIVITIES = ["Eating", "Exploring", "Nightlife", "Views", "On the move"];
-const MOODS = ["Chill", "Electric", "Golden", "Playful"];
-const THEMES = ["Golden Hour", "City Lights", "Foodie", "Late Night", "Chill", "Adventure"];
 const PHOTO_BUCKET = "trip-photos";
 const VIDEO_BUCKET = "trip-videos";
 const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
@@ -289,9 +282,7 @@ let likeCounts = {};            // "photo:12" -> n
 let liked = new Set();          // local "photo:12" keys this browser has liked
 try { liked = new Set(JSON.parse(localStorage.getItem("hk-liked") || "[]")); } catch (e) {}
 
-/* filters: mood only — the wall is grouped by activity */
-const filters = { mood: "All" };
-let formActivity = ACTIVITIES[0], formMood = MOODS[0], formTheme = THEMES[0];
+let formActivity = ACTIVITIES[0];
 
 /* ---- drifting light motes over the ridges: slow, faint, forest-firefly feel ---- */
 (() => {
@@ -328,16 +319,6 @@ let formActivity = ACTIVITIES[0], formMood = MOODS[0], formTheme = THEMES[0];
 function status(id, t, err) { const s = $(id); s.textContent = t; s.className = "status" + (err ? " err" : ""); }
 
 /* ---- chip groups ---- */
-function buildChips(box, values, current, onPick, extraClass) {
-  box.innerHTML = "";
-  ["All", ...values].forEach(v => {
-    const b = document.createElement("button");
-    b.type = "button"; b.className = "chip" + (extraClass ? " " + extraClass : "");
-    b.textContent = v; b.setAttribute("aria-pressed", v === current ? "true" : "false");
-    b.onclick = () => onPick(v);
-    box.append(b);
-  });
-}
 function buildPickChips(box, values, current, onPick, extraClass) {
   box.innerHTML = "";
   values.forEach(v => {
@@ -348,14 +329,9 @@ function buildPickChips(box, values, current, onPick, extraClass) {
     box.append(b);
   });
 }
-function refreshFilterChips() {
-  buildChips($("f-mood"), MOODS, filters.mood, v => { filters.mood = v; refreshFilterChips(); renderWall(); });
-}
 function refreshFormChips() {
   buildPickChips($("uactivity"), ACTIVITIES, formActivity, v => { formActivity = v; refreshFormChips(); });
-  buildPickChips($("umood"), MOODS, formMood, v => { formMood = v; refreshFormChips(); });
   }
-refreshFilterChips();
 refreshFormChips();
 
 /* ---- tabs ---- */
@@ -397,10 +373,9 @@ function likeButton(type, id) {
   return b;
 }
 function visibleItems() {
-  const mood = filters.mood;
   const items = [
-    ...photos.filter(p => mood === "All" || p.mood === mood).map(p => ({ kind: "photo", item: p })),
-    ...videos.filter(v => mood === "All" || v.mood === mood).map(v => ({ kind: "video", item: v }))
+    ...photos.map(p => ({ kind: "photo", item: p })),
+    ...videos.map(v => ({ kind: "video", item: v }))
   ];
   items.sort((a, b) => (b.item.created_at || "").localeCompare(a.item.created_at || ""));
   return items;
@@ -412,35 +387,28 @@ function photoTile(p) {
   d.className = "ph";
   const im = document.createElement("img");
   im.loading = "lazy"; im.src = p.url; im.alt = p.caption || "";
-  const tags = document.createElement("div");
-  tags.className = "tags";
-  [p.mood].filter(Boolean).forEach(t => {
-    const s = document.createElement("span"); s.textContent = t; tags.append(s);
-  });
   const like = likeButton("photo", p.id);
   if (p.caption) {
     const cap = document.createElement("div");
     cap.className = "cap";
     const s = document.createElement("small"); s.textContent = p.caption;
     cap.append(s);
-    d.append(im, tags, cap, like);
+    d.append(im, cap, like);
   } else {
-    d.append(im, tags, like);
+    d.append(im, like);
   }
   d.onclick = () => openLightbox(p);
   return d;
 }
 /* ---- living wall: a few tiles fade to new photos every 2 seconds ---- */
-  const WALL_SLOTS = 12, SWAP_EVERY_MS = 2000, SWAP_N = 2, MIN_STAY_MS = 6000;
+  const WALL_SLOTS = 4, SWAP_EVERY_MS = 2000, SWAP_N = 1, MIN_STAY_MS = 6000;
   let wallSlots = [], wallTimer = null, lastPoolKey = "";
   function renderWall() {
       const wall = $("wall");
       const total = photos.length + videos.length;
       const pool = visibleItems();
       $("wempty").style.display = pool.length ? "none" : "block";
-      $("wempty").textContent = total
-        ? "Nothing matches that mood — try clearing it."
-            : "No photos or videos yet — be the first to add some!";
+      $("wempty").textContent = "No photos or videos yet — be the first to add some!";
       $("wcount").textContent = total ? total + (total === 1 ? " highlight" : " highlights") : "";
       const poolKey = pool.map(x => x.kind + ":" + x.item.id).join(",");
       if (poolKey === lastPoolKey && wallSlots.length) {
@@ -503,20 +471,15 @@ function videoTile(v) {
   vid.preload = "auto"; vid.src = v.url;
   const badge = document.createElement("div");
   badge.className = "vplay"; badge.textContent = "▶";
-  const tags = document.createElement("div");
-  tags.className = "tags";
-  [v.mood].filter(Boolean).forEach(t => {
-    const s = document.createElement("span"); s.textContent = t; tags.append(s);
-  });
   const like = likeButton("video", v.id);
   if (v.caption) {
     const cap = document.createElement("div");
     cap.className = "cap";
     const s = document.createElement("small"); s.textContent = v.caption;
     cap.append(s);
-    d.append(vid, badge, tags, cap, like);
+    d.append(vid, badge, cap, like);
   } else {
-    d.append(vid, badge, tags, like);
+    d.append(vid, badge, like);
   }
   d.onclick = () => openVideo(v);
   vid.play().catch(() => {});
@@ -711,7 +674,7 @@ $("uform").addEventListener("submit", async e => {
           const path = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
           const up = await sb.storage.from(PHOTO_BUCKET).upload(path, body, { contentType: type, upsert: false });
           if (up.error) throw up.error;
-          const { error } = await sb.from("photos").insert({ contributor: "Guest", caption, activity: formActivity, mood: formMood, path });
+          const { error } = await sb.from("photos").insert({ contributor: "Guest", caption, activity: formActivity, path });
           if (error) throw error;
         } else if (kind === "video") {
           if (file.size > MAX_VIDEO_BYTES) throw new Error("too big");
@@ -719,7 +682,7 @@ $("uform").addEventListener("submit", async e => {
           const path = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
           const up = await sb.storage.from(VIDEO_BUCKET).upload(path, file, { contentType: file.type || "video/mp4", upsert: false });
           if (up.error) throw up.error;
-          const { error } = await sb.from("videos").insert({ contributor: "Guest", caption, mood: formMood, activity: formActivity, path });
+          const { error } = await sb.from("videos").insert({ contributor: "Guest", caption, activity: formActivity, path });
           if (error) throw error;
         } else throw new Error("not a photo or video");
         done++;
